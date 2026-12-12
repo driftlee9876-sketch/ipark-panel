@@ -1,3 +1,12 @@
+// Only repair the displayed location. Do not change the event or its history.
+function iparkLocation(raw, eventType){
+  const location=typeof raw==="string"?raw.trim():""
+  if(location==="異쒖감")return "출차"
+  if(/^�[가-힣]감$/u.test(location)&&eventType==="entered")return "입차 (추정)"
+  if(location.includes("�"))return "위치 판독 불가"
+  return location
+}
+
 class IParkPanel extends HTMLElement {
   static getStubConfig(){return {type:"custom:ipark-panel",title:"아이파크"}}
   static getConfigElement(){return document.createElement("ipark-panel-editor")}
@@ -23,6 +32,7 @@ class IParkPanel extends HTMLElement {
         d==="button"&&/^elevator(:up)?$/.test(a.device_type)?"E/V":
         d==="button"&&!a.device_type&&/elevat|엘리베이터|승강기|lift/i.test(t)?"E/V":
         d==="alarm_control_panel"||/외출|away_mode/i.test(t)?"외출설정":
+        d==="event"&&(a.device_type==="car"||Object.hasOwn(a,"plate"))?"자동차":
         /차량|입차|출차|자동차|vehicle|parking|\bcar_|_car\b|_car_/i.test(t)?"자동차":
         /택배|parcel|delivery/i.test(t)?"택배":/방문자|visitor/i.test(t)?"방문자":
         ["light","switch","fan","climate","cover","lock","valve","water_heater","select","number"].includes(d)?"제어":
@@ -72,7 +82,9 @@ class IParkPanel extends HTMLElement {
       const press=(door?s.attributes.device_type==="lobby"&&h.entities?.[id]?.platform==="bestin":this.tab==="E/V"&&s.attributes.device_type!=="lobby")&&id.startsWith("button.")&&s.state!=="unavailable"
       if(door&&!press){add(card,"p",label+" · 사용할 수 없음");continue}
       const act=async()=>{if(confirm(door?"공동현관 ‘"+label+"’을 지금 열까요?":label+" 버튼을 누를까요?"))try{await h.callService("button","press",{entity_id:id})}catch(e){r.querySelector("aside").textContent=e.message}}
-      const b=btn(card,label,null,press?(door?"열기":"호출"):h.formatEntityState?.(s)||s.state,press?act:info)
+      const vehicle=this.tab==="자동차"&&id.startsWith("event.")&&s.state!=="unavailable"
+      const locationText=vehicle?iparkLocation(s.attributes.location,s.attributes.event_type):""
+      const b=btn(card,locationText?label+" · 위치 "+locationText:label,null,press?(door?"열기":"호출"):h.formatEntityState?.(s)||s.state,press?act:info)
       b.classList.add("row");b.title=id
     }
     btn(card,"스마트홈 2.0 실행",null,"갤탭에서 직접 선택",()=>app(this.tab)).classList.add("row")
@@ -110,3 +122,4 @@ window.customCards=window.customCards||[]
 if(!window.customCards.some(c=>c.type==="ipark-panel"))window.customCards.push({
   type:"ipark-panel",name:"IPARK Panel",description:"BESTIN 기기와 스마트홈 2.0 앱을 한 카드에서 사용합니다."
 })
+
