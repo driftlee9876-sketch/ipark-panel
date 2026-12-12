@@ -1,0 +1,80 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>그램 카메라 | Home Assistant</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;padding:4vw;background:#101b25;color:#e1eff9;font:16px/1.6 "Malgun Gothic",sans-serif}
+header,nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:25px}h2{font-size:18px;margin:0}main{display:grid;grid-template-columns:1.5fr 1fr;gap:20px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#050d15;border-radius:14px;margin-bottom:16px}
+button,select,input{border:0;background:#334958;color:white;padding:12px;border-radius:9px;font:inherit;max-width:100%}button{cursor:pointer;font-weight:bold}button:disabled{opacity:.45;cursor:default}#start{background:#78e6d1;color:#07302f}#stop{background:#973643}
+select{flex:1}aside{background:#1b2c39;padding:22px;border-radius:16px}input{width:100%;font:14px monospace}label{display:block;margin-top:12px;color:#c0d3e1;font-size:14px}
+output{color:#ffcf7c}output.on{color:#7cecd5}p{font-size:14px;color:#bbcfdd}small{color:#81d9d0}#reveal{font-size:13px;margin-top:8px}@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>그램 카메라</h1><output id="state" role="status">공유 꺼짐</output></header>
+<main><section><video muted autoplay playsinline></video>
+<nav><select id="device" aria-label="카메라"><option value="">기본 카메라</option></select>
+<button id="start">공유 시작</button><button id="stop" disabled>중지</button></nav>
+<p>처음에는 브라우저에서 카메라 권한을 허용하세요. 다른 카메라를 쓰려면 중지를 누르고 장치를 바꿔 주세요. 공유하는 동안 이 탭과 실행 창을 열어 두세요.</p>
+<small>허용한 HA 주소 @HA@ · 오디오 및 녹화 꺼짐</small>
+<p>창을 최소화하거나 탭을 전환하면 브라우저에 따라 프레임이 느려지거나 멈출 수 있어요. PC를 절전 모드로 전환하면 영상이 끊깁니다.</p>
+</section><aside><h2>Home Assistant 연결</h2>
+<p>공유를 시작한 뒤 기기 및 서비스에서 MJPEG IP Camera를 추가하세요.</p>
+<label>MJPEG URL<input readonly value="http://@HOST@/stream.mjpg"></label>
+<label>정지 이미지 URL<input readonly value="http://@HOST@/snapshot.jpg"></label>
+<label>사용자 이름<input readonly value="ha"></label>
+<label>카메라 전용 암호<input readonly id="password" type="password" value="@PASSWORD@"></label>
+<button id="reveal">암호 보기</button>
+<p>이 연결은 암호화되지 않은 HTTP를 사용합니다. 신뢰하는 사설망에서만 사용하고 포트를 외부에 공개하지 마세요.</p>
+</aside></main>
+<script>
+const get=id=>document.getElementById(id),video=document.querySelector("video"),device=get("device"),start=get("start"),stop=get("stop"),state=get("state")
+const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d")
+const headers={"X-Session":"@SESSION@"}
+let feed=null,generation=0,pending=null
+get("reveal").onclick=()=>{const p=get("password");p.type=p.type==="password"?"text":"password";get("reveal").textContent=p.type==="password"?"암호 보기":"암호 숨기기"}
+document.querySelectorAll("input").forEach(i=>i.onclick=()=>i.select())
+async function devices(){
+ const selected=device.value
+ const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput"&&d.deviceId)
+ device.replaceChildren(new Option("기본 카메라",""))
+ list.forEach((d,i)=>device.append(new Option(d.label||"카메라 "+(i+1),d.deviceId)))
+ if(list.some(d=>d.deviceId===selected))device.value=selected
+}
+function halt(message="공유 꺼짐"){
+ generation++;pending?.abort();feed?.getTracks().forEach(t=>t.stop());feed=null;video.srcObject=null
+ state.className="";state.textContent=message;start.disabled=device.disabled=false;stop.disabled=true
+ fetch("/stop",{method:"POST",headers,keepalive:true}).catch(()=>{})
+}
+async function send(n){
+ if(n!==generation)return
+ try{
+  ctx.drawImage(video,0,0,canvas.width,canvas.height)
+  const blob=await new Promise(done=>canvas.toBlob(done,"image/jpeg",0.72))
+  if(n!==generation)return
+  pending=new AbortController()
+  const response=await fetch("/frame",{method:"POST",headers,body:blob,signal:pending.signal})
+  if(!response.ok)throw Error()
+  if(n!==generation)return
+  state.className="on";state.textContent="● 공유 중 · "+canvas.width+" × "+canvas.height
+  setTimeout(()=>send(n),155)
+ }catch{if(n===generation)halt("전송 중단 · 실행 창을 확인하세요")}
+}
+start.onclick=async()=>{
+ const n=++generation
+ start.disabled=device.disabled=true;stop.disabled=false;state.textContent="카메라 권한 확인 중"
+ try{
+  const options={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:10}}
+  if(device.value)options.deviceId={exact:device.value}
+  const stream=await navigator.mediaDevices.getUserMedia({video:options,audio:false})
+  if(n!==generation){stream.getTracks().forEach(t=>t.stop());return}
+  feed=stream;video.srcObject=feed
+  feed.getVideoTracks()[0].onended=()=>{if(n===generation)halt("카메라 연결이 끊겼어요")}
+  await video.play()
+  if(n!==generation)return
+  canvas.width=Math.min(1280,video.videoWidth);canvas.height=Math.round(video.videoHeight*canvas.width/video.videoWidth)
+  devices().catch(()=>{});send(n)
+ }catch(e){if(n===generation)halt("카메라 권한 또는 다른 앱의 사용 여부를 확인하세요 · "+e.name)}
+}
+stop.onclick=()=>halt()
+window.addEventListener("pagehide",()=>halt())
+devices().catch(()=>{})
+</script></html>

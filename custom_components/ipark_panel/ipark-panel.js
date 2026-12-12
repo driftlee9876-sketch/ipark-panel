@@ -7,16 +7,65 @@ function iparkLocation(raw, eventType){
   return location
 }
 
+function iparkCameras(h,config){
+  const ids=Array.isArray(config.cameras)?config.cameras:Object.keys(h.states)
+  return [...new Set(ids)].filter(id=>typeof id==="string"&&/^camera\.[a-z0-9_]+$/.test(id)
+    &&h.states[id]&&!["agent_dvr","agentdvr"].includes(h.entities?.[id]?.platform))
+}
+
 class IParkPanel extends HTMLElement {
   static getStubConfig(){return {type:"custom:ipark-panel",title:"아이파크"}}
   static getConfigElement(){return document.createElement("ipark-panel-editor")}
-  constructor(){super();this.attachShadow({mode:"open"}); this.tab="제어"}
+  constructor(){super();this.attachShadow({mode:"open"})
+    this.viewer=document.createElement("div")
+    this.body=document.createElement("div")
+    this.shadowRoot.append(this.viewer)
+    this.shadowRoot.append(this.body)
+    this.tab="제어"}
   setConfig(c){this.c=c;this.render()}
-  getCardSize(){return 10}
+  getCardSize(){return this.selected?15:10}
+  disconnectedCallback(){this.closeCamera()}
+  closeCamera(){
+    this.selected=null
+    this.player=null
+    this.viewer.innerHTML=""
+    this.last=null
+  }
+  async openCamera(id){
+    this.closeCamera()
+    this.selected=id
+    this.render()
+    if(this.selected!==id)return
+    const box=document.createElement("ha-card")
+    this.viewer.append(box)
+    const close=document.createElement("button")
+    close.textContent="영상 닫기 ×"
+    close.style.cssText="width:100%;padding:12px;color:var(--primary-text-color);background:var(--secondary-background-color);border:0;cursor:pointer"
+    close.onclick=()=>{this.closeCamera();this.render()}
+    box.append(close)
+    const status=document.createElement("div")
+    status.textContent="카메라 연결 중…"
+    box.append(status)
+    try{
+      const helpers=await window.loadCardHelpers()
+      if(this.viewer.firstChild!==box)return
+      const player=helpers.createCardElement({type:"picture-entity",entity:id,camera_view:"live",show_state:false,tap_action:{action:"more-info"}})
+      player.hass=this.h
+      this.player=player
+      status.textContent=""
+      box.append(player)
+    }catch{
+      status.textContent="영상 카드를 열지 못했어요. 아래 상세 보기를 눌러 주세요."
+    }
+  }
   set hass(h){this.h=h;this.render()}
   render(){
-    const h=this.h,c=this.c,r=this.shadowRoot
+    const h=this.h,c=this.c,r=this.body
     if(!h||!c)return
+    const cameras=iparkCameras(h,c)
+    if(this.selected&&(!cameras.includes(this.selected)||h.states[this.selected].state==="unavailable"||this.tab!=="카메라"))this.closeCamera()
+    if(this.player)this.player.hass=h
+    const cameraInfo=cameras.map(id=>[id,h.states[id].attributes.friendly_name,h.states[id].state])
     const names=["제어","에너지","외출설정","자동차","방문자","택배","커뮤니티","관리사무소"]
     const groups=Object.fromEntries([...names,"E/V","공동현관","기타"].map(k=>[k,[]]))
     const manual=c.groups||{},seen=new Set()
@@ -40,7 +89,7 @@ class IParkPanel extends HTMLElement {
       groups[key].push(id)
     }
     const w=h.states[c.weather]||Object.values(h.states).find(x=>x.entity_id.startsWith("weather."))
-    const sig=JSON.stringify([c,this.tab,w,groups,Object.values(groups).flat().map(i=>h.states[i]),Object.keys(h.services.notify||{})])
+    const sig=JSON.stringify([c,this.tab,this.selected,cameraInfo,w,groups,Object.values(groups).flat().map(i=>h.states[i]),Object.keys(h.services.notify||{})])
     if(sig===this.last)return
     this.last=sig
     r.innerHTML='<style>:host{display:block}ha-card{padding:16px;overflow:hidden}header{padding:20px;border-radius:18px;background:linear-gradient(115deg,#10334c,#156c80);color:white;margin-bottom:12px}strong{font-size:21px}small{display:block;opacity:.8;font-size:12px;line-height:1.6;margin-top:4px;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}.pair{grid-template-columns:1fr 1fr}button{font:inherit;font-weight:600;cursor:pointer;border:none;color:var(--primary-text-color);background:var(--secondary-background-color);padding:13px 5px;border-radius:14px;min-height:60px;overflow-wrap:anywhere}button:hover,button.active{background:#12677b;color:white}ha-icon{display:block;margin:0 auto 7px}.row{display:flex;align-items:center;justify-content:space-between;width:100%;margin:6px 0;text-align:left;padding:10px 14px;gap:10px}.row small{text-align:right}h3{margin:18px 0 8px}p{line-height:1.55;font-size:14px}aside{color:var(--error-color);overflow-wrap:anywhere}</style><ha-card></ha-card>'
@@ -70,9 +119,23 @@ class IParkPanel extends HTMLElement {
       const external=!n&&(k==="공동현관"||i>=6)
       btn(i<2?top:grid,i===0?"엘리베이터":k,icons[i],phone?"전화 앱":external?"공식 앱":n?(k==="E/V"?"호출 선택":n+"개 연결"):"연결 확인",()=>phone?location.assign("tel:"+c.phone):external?app(k):choose(k),!external&&this.tab===k)
     })
+    btn(card,"카메라","cctv",cameras.length?cameras.length+"개 · 선택해서 보기":"연결 안내",()=>choose("카메라"),this.tab==="카메라").classList.add("row")
     add(card,"aside").setAttribute("role","status")
     if(groups["기타"].length)btn(card,"기타 센서",null,groups["기타"].length+"개",()=>choose("기타"),this.tab==="기타").classList.add("row")
     add(card,"h3",this.tab==="E/V"?"엘리베이터 호출":this.tab)
+    if(this.tab==="카메라"){
+      if(!cameras.length)add(card,"p","설정 → 기기 및 서비스에서 MJPEG IP Camera, ONVIF 또는 Generic Camera로 카메라를 직접 등록하세요. 카드 편집에서 표시할 카메라도 확인하세요.")
+      for(const id of cameras){
+        const s=h.states[id],name=s.attributes.friendly_name||id
+        const info=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:id}}))
+        const active=id===this.selected,offline=s.state==="unavailable"
+        const b=btn(card,name,null,offline?"연결 끊김":active?"상세 보기":"영상 보기",active||offline?info:()=>this.openCamera(id),active)
+        b.classList.add("row")
+        b.title=id
+      }
+      add(card,"small","한 번에 한 대만 엽니다. 실시간 영상 지원 여부는 카메라 연결 방식에 따라 달라요.")
+      return
+    }
     if(this.tab==="외출설정")add(card,"p","외출 해제는 세대 월패드에서 진행하세요.")
     if(!groups[this.tab].length)add(card,"p","연결된 항목이 없어요. BESTIN 설정과 카드의 groups를 확인하세요.")
     for(const id of groups[this.tab]){
@@ -99,7 +162,8 @@ class IParkEditor extends HTMLElement {
   draw(){
     if(!this.config||!this.h)return
     const services=Object.keys(this.h.services.notify||{}).filter(s=>s.startsWith("mobile_app_")).sort()
-    const key=JSON.stringify([services,this.config.tablet_notify])
+    const available=iparkCameras(this.h,{})
+    const key=JSON.stringify([services,this.config.tablet_notify,this.config.cameras,available.map(id=>[id,this.h.states[id].attributes.friendly_name])])
     if(this.key===key)return
     this.key=key
     const label=document.createElement("label")
@@ -115,6 +179,29 @@ class IParkEditor extends HTMLElement {
     }
     label.append(select)
     this.replaceChildren(label)
+    if(available.length){
+      const group=document.createElement("fieldset")
+      const legend=document.createElement("legend")
+      legend.textContent="표시할 카메라"
+      group.append(legend)
+      const chosen=new Set(this.config.cameras??available)
+      for(const id of available){
+        const row=document.createElement("label")
+        row.style.cssText="display:block;padding:8px"
+        const toggle=document.createElement("input")
+        toggle.type="checkbox"
+        toggle.checked=chosen.has(id)
+        toggle.onchange=()=>{
+          if(toggle.checked)chosen.add(id)
+          else chosen.delete(id)
+          this.config={...this.config,cameras:[...chosen]}
+          this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:this.config},bubbles:true,composed:true}))
+        }
+        row.append(toggle,document.createTextNode(this.h.states[id].attributes.friendly_name||id))
+        group.append(row)
+      }
+      this.append(group)
+    }
   }
 }
 if(!customElements.get("ipark-panel-editor"))customElements.define("ipark-panel-editor",IParkEditor)

@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry):
         await hass.http.async_register_static_paths(
             [StaticPathConfig(URL, str(path), False)]
         )
-        add_extra_js_url(hass, URL + "?v=1.2.1")
+        add_extra_js_url(hass, URL + "?v=1.3.0")
         hass.data[DOMAIN] = True
     sync = LightSync(hass, entry)
     entry.async_on_unload(sync.stop)
