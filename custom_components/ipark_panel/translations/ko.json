@@ -1,1 +1,24 @@
-{"config":{"step":{"user":{"title":"아이파크 패널","description":"대시보드 카드를 등록합니다. 기기 제어에는 BESTIN이 필요합니다. 완료 후 새로고침하고 대시보드에서 IPARK Panel 카드를 추가하세요."}},"abort":{"already_configured":"이미 등록한 패널입니다."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "아이파크 패널",
+        "description": "대시보드 카드를 등록합니다. 기기 제어에는 BESTIN이 필요합니다. 완료 후 새로고침하고 대시보드에서 IPARK Panel 카드를 추가하세요. BESTIN 2.0 조명 추가 조회는 기본 30초이며 설정에서 끌 수 있습니다."
+      }
+    },
+    "abort": {
+      "already_configured": "이미 등록한 패널입니다."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "조명 동기화",
+        "description": "조명 그룹별 최소 간격입니다. 5초에 한 그룹씩 읽습니다. 0은 추가 조회를 끕니다.",
+        "data": {
+          "light_seconds": "최소 조회 간격(초)"
+        }
+      }
+    }
+  }
+}

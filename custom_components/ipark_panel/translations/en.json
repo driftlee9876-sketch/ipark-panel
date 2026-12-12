@@ -1,1 +1,24 @@
-{"config":{"step":{"user":{"title":"IPARK Panel","description":"Register the dashboard card. Keep BESTIN installed for device controls. Refresh the browser after setup and add the IPARK Panel card."}},"abort":{"already_configured":"IPARK Panel is already installed."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IPARK Panel",
+        "description": "Register the dashboard card. Keep BESTIN installed for device controls. Refresh the browser after setup and add the IPARK Panel card. Extra BESTIN 2.0 light reads default to 30 seconds and can be disabled in options."
+      }
+    },
+    "abort": {
+      "already_configured": "IPARK Panel is already installed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Light sync",
+        "description": "Minimum per group. One group every five seconds. Zero disables extra reads.",
+        "data": {
+          "light_seconds": "Minimum interval (seconds)"
+        }
+      }
+    }
+  }
+}

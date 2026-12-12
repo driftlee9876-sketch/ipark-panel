@@ -19,7 +19,9 @@ class IParkPanel extends HTMLElement {
       if(seen.has(id)||!h.states[id]||!/^bestin($|_)/.test(e.platform||""))continue
       if(c.entry_id&&e.config_entry_id!==c.entry_id)continue
       const a=h.states[id].attributes,t=id+" "+(a.friendly_name||""),d=id.split(".")[0]
-      const key=d==="button"&&/elevat|엘리베이터|승강기|lift/i.test(t)?"E/V":
+      const key=d==="button"&&a.device_type==="lobby"?"공동현관":
+        d==="button"&&/^elevator(:up)?$/.test(a.device_type)?"E/V":
+        d==="button"&&!a.device_type&&/elevat|엘리베이터|승강기|lift/i.test(t)?"E/V":
         d==="alarm_control_panel"||/외출|away_mode/i.test(t)?"외출설정":
         /차량|입차|출차|자동차|vehicle|parking|\bcar_|_car\b|_car_/i.test(t)?"자동차":
         /택배|parcel|delivery/i.test(t)?"택배":/방문자|visitor/i.test(t)?"방문자":
@@ -55,7 +57,7 @@ class IParkPanel extends HTMLElement {
     }
     ;["E/V","공동현관",...names].forEach((k,i)=>{
       const n=groups[k].length,phone=k==="관리사무소"&&/^[0-9+-]{5,18}$/.test(c.phone||"")
-      const external=k==="공동현관"||(!n&&i>=6)
+      const external=!n&&(k==="공동현관"||i>=6)
       btn(i<2?top:grid,i===0?"엘리베이터":k,icons[i],phone?"전화 앱":external?"공식 앱":n?(k==="E/V"?"호출 선택":n+"개 연결"):"연결 확인",()=>phone?location.assign("tel:"+c.phone):external?app(k):choose(k),!external&&this.tab===k)
     })
     add(card,"aside").setAttribute("role","status")
@@ -66,13 +68,15 @@ class IParkPanel extends HTMLElement {
     for(const id of groups[this.tab]){
       const s=h.states[id],label=s.attributes.friendly_name||id
       const info=()=>this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:id}}))
-      const press=this.tab==="E/V"&&id.startsWith("button.")&&s.state!=="unavailable"
-      const act=async()=>{if(confirm(label+" 버튼을 누를까요?"))try{await h.callService("button","press",{entity_id:id})}catch(e){r.querySelector("aside").textContent=e.message}}
-      const b=btn(card,label,null,press?"호출":h.formatEntityState?.(s)||s.state,press?act:info)
+      const door=this.tab==="공동현관"
+      const press=(door?s.attributes.device_type==="lobby"&&h.entities?.[id]?.platform==="bestin":this.tab==="E/V"&&s.attributes.device_type!=="lobby")&&id.startsWith("button.")&&s.state!=="unavailable"
+      if(door&&!press){add(card,"p",label+" · 사용할 수 없음");continue}
+      const act=async()=>{if(confirm(door?"공동현관 ‘"+label+"’을 지금 열까요?":label+" 버튼을 누를까요?"))try{await h.callService("button","press",{entity_id:id})}catch(e){r.querySelector("aside").textContent=e.message}}
+      const b=btn(card,label,null,press?(door?"열기":"호출"):h.formatEntityState?.(s)||s.state,press?act:info)
       b.classList.add("row");b.title=id
     }
     btn(card,"스마트홈 2.0 실행",null,"갤탭에서 직접 선택",()=>app(this.tab)).classList.add("row")
-    add(card,"small","공식 앱 버튼은 앱만 실행합니다. 공동현관은 앱에서 열어 주세요.")
+    add(card,"small","공식 앱 버튼은 앱만 실행합니다. 공동현관은 BESTIN 버튼이 있을 때만 직접 열 수 있습니다.")
   }
 }
 if(!customElements.get("ipark-panel"))customElements.define("ipark-panel",IParkPanel)
